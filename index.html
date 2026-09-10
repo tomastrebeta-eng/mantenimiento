@@ -4341,6 +4341,25 @@ function renderControlesRows(items) {
     </tr>`).join('')}</tbody></table>`;
 }
 
+window.saveControlAleatorio = async () => {
+  const data = {
+    sede:      document.getElementById('casSede').value,
+    fecha:     document.getElementById('casFecha').value,
+    resultado: document.getElementById('casResultado').value,
+    notas:     document.getElementById('casNotas').value.trim(),
+    resuelto:  false,
+    ts:        Date.now(),
+    creadoPor: _state.user.uid
+  };
+  if (!data.fecha) { toast('Elegí la fecha del control','error'); return; }
+  data.fotos = getPhotos('modalControlAleatorio');
+  await addDoc(collection(db,'bucor_control_aleatorio'),data);
+  closeModal('modalControlAleatorio');
+  clearPhotos('modalControlAleatorio');
+  toast('✅ Control guardado');
+  document.getElementById('casNotas').value='';
+};
+
 window.resolverControl = async (id) => {
   const fecha = prompt('Fecha de resolución (AAAA-MM-DD):', today());
   if (!fecha) return;
