@@ -1292,6 +1292,37 @@ tr:hover td { background:rgba(255,255,255,0.02); }
   </div>
 </div>
 
+<!-- EDITAR USUARIO -->
+<div class="modal-overlay" id="modalEditUser">
+  <div class="modal">
+    <div class="modal-title">Editar Usuario</div>
+    <div class="modal-sub">Modificá los datos de acceso. Dejá la contraseña vacía para no cambiarla.</div>
+    <input type="hidden" id="euId">
+    <div class="form-grid">
+      <div class="field"><label>Nombre completo</label><input type="text" id="euNombre"></div>
+      <div class="field"><label>Usuario (login)</label><input type="text" id="euUser" autocapitalize="none" autocomplete="off"></div>
+      <div class="field"><label>Nueva contraseña</label><input type="password" id="euPass" placeholder="vacío = no cambiar" autocomplete="new-password"></div>
+      <div class="field"><label>Confirmar contraseña</label><input type="password" id="euPass2" placeholder="repetí la contraseña" autocomplete="new-password"></div>
+      <div class="field"><label>Rol</label>
+        <select id="euRol">
+          <option value="director">Director Operativo</option>
+          <option value="encargado">Encargado de Mantenimiento</option>
+          <option value="maestranza">Empleado de Maestranza</option>
+          <option value="contratista">Contratista / Externo</option>
+        </select>
+      </div>
+      <div class="field" id="euSedeWrap"><label>Sede asignada</label>
+        <select id="euSede"></select>
+      </div>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-primary" onclick="saveEditUser()">Guardar Cambios</button>
+      <button class="btn btn-ghost" onclick="genTempPass()" title="Genera una contraseña temporal de 8 caracteres">🔑 Generar contraseña temporal</button>
+      <button class="btn btn-ghost" onclick="closeModal('modalEditUser')">Cancelar</button>
+    </div>
+  </div>
+</div>
+
 <!-- NUEVA OBRA -->
 <div class="modal-overlay" id="modalRelevamiento">
   <div class="modal">
@@ -2823,6 +2854,7 @@ function renderAdmin() {
                   <div class="user-username">@${u.username}${u.sede?' · '+SEDE_LABELS[u.sede]:''}</div>
                 </div>
                 <span class="badge badge-${u.rol}">${ROLES[u.rol]}</span>
+                <button class="action-btn" onclick="openEditUser('${u.id}')" title="Editar usuario / contraseña">✏️</button>
                 <button class="action-btn" onclick="toggleUserActive('${u.id}',${u.activo!==false})" title="${u.activo!==false?'Desactivar':'Activar'}">${u.activo!==false?'🟢':'🔴'}</button>
                 <button class="action-btn" onclick="deleteUser('${u.id}')" title="Eliminar">🗑️</button>
               </div>`).join('') : '<div class="empty"><div class="empty-sub">Sin usuarios registrados</div></div>'}
@@ -2869,6 +2901,68 @@ window.deleteUser = async (id) => {
   await deleteDoc(doc(db,'bucor_users',id));
   toast('🗑️ Usuario eliminado');
 };
+
+// ── EDITAR USUARIO ────────────────────────────────
+window.openEditUser = (id) => {
+  const u = _state.data.users.find(x=>x.id===id);
+  if (!u) { toast('Usuario no encontrado','error'); return; }
+  const sedeSel = document.getElementById('euSede');
+  sedeSel.innerHTML = getActiveSedes().map(s=>`<option value="${s.id}">${s.label}</option>`).join('');
+  document.getElementById('euId').value = id;
+  document.getElementById('euNombre').value = u.nombre || '';
+  document.getElementById('euUser').value = u.username || '';
+  ['euPass','euPass2'].forEach(k=>{ const el=document.getElementById(k); el.value=''; el.type='password'; });
+  document.getElementById('euRol').value = u.rol || 'maestranza';
+  if (u.sede) sedeSel.value = u.sede;
+  document.getElementById('euSedeWrap').style.display = ['maestranza','contratista'].includes(u.rol) ? '' : 'none';
+  document.getElementById('euRol').disabled = (id === _state.user.uid);
+  openModal('modalEditUser');
+};
+
+window.genTempPass = () => {
+  const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+  let p = '';
+  for (let i=0;i<8;i++) p += chars[Math.floor(Math.random()*chars.length)];
+  const a = document.getElementById('euPass'), b = document.getElementById('euPass2');
+  a.value = p; b.value = p; a.type = 'text'; b.type = 'text';
+};
+
+window.saveEditUser = async () => {
+  const id = document.getElementById('euId').value;
+  const u = _state.data.users.find(x=>x.id===id);
+  if (!u) { toast('Usuario no encontrado','error'); return; }
+  const nombre = document.getElementById('euNombre').value.trim();
+  const username = document.getElementById('euUser').value.trim().toLowerCase();
+  const pass = document.getElementById('euPass').value;
+  const pass2 = document.getElementById('euPass2').value;
+  const rol = (id === _state.user.uid) ? u.rol : document.getElementById('euRol').value;
+  const sede = ['maestranza','contratista'].includes(rol) ? document.getElementById('euSede').value : null;
+
+  if (!nombre || !username) { toast('Completá nombre y usuario','error'); return; }
+  if (/\s/.test(username)) { toast('El usuario no puede tener espacios','error'); return; }
+  if (_state.data.users.some(x=>x.id!==id && x.username===username)) { toast('Ese nombre de usuario ya existe','error'); return; }
+  if (pass || pass2) {
+    if (pass.length < 6) { toast('La contraseña debe tener al menos 6 caracteres','error'); return; }
+    if (pass !== pass2) { toast('Las contraseñas no coinciden','error'); return; }
+  }
+
+  const upd = { nombre, username, rol, sede, updatedAt: Date.now() };
+  if (pass) upd.password = pass;
+  try {
+    await setDoc(doc(db,'bucor_users',id), upd, { merge:true });
+    if (id === _state.user.uid) Object.assign(_state.user, upd);
+    closeModal('modalEditUser');
+    toast(pass ? '✅ Usuario actualizado y contraseña reseteada' : '✅ Usuario actualizado');
+  } catch(e) {
+    console.error(e);
+    toast('Error al guardar los cambios','error');
+  }
+};
+
+document.getElementById('euRol').addEventListener('change', e => {
+  const show = ['maestranza','contratista'].includes(e.target.value);
+  document.getElementById('euSedeWrap').style.display = show ? '' : 'none';
+});
 
 // Show/hide sede field on role change
 document.getElementById('nuRol').addEventListener('change', e => {
